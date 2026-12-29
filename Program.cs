@@ -15,12 +15,12 @@ static class Program
 class MainForm : Form
 {
     // The same colours as the website.
-    static readonly Color Back = ColorTranslator.FromHtml("#000000");
-    static readonly Color Surface = ColorTranslator.FromHtml("#0E0D0C");
-    static readonly Color Line = ColorTranslator.FromHtml("#292520");
-    static readonly Color Ink = ColorTranslator.FromHtml("#F4F0EA");
-    static readonly Color Muted = ColorTranslator.FromHtml("#9D958A");
-    static readonly Color Accent = ColorTranslator.FromHtml("#FF7A1A");
+    static readonly Color Back = ColorTranslator.FromHtml("#04070F");
+    static readonly Color Surface = ColorTranslator.FromHtml("#0A1122");
+    static readonly Color Line = ColorTranslator.FromHtml("#1B294C");
+    static readonly Color Ink = ColorTranslator.FromHtml("#EDF2FF");
+    static readonly Color Muted = ColorTranslator.FromHtml("#8D9ABD");
+    static readonly Color Accent = ColorTranslator.FromHtml("#3B74FF");
 
     const string Disclosure = """
         This scan runs only with your consent. It reads:
@@ -40,6 +40,12 @@ class MainForm : Form
         • Running drivers and their signatures
         • DNS cache and hosts file (only matches to banned domains or this panel are reported)
         • Signs of trace cleaning: Prefetch, event log clearing, key services
+        • Where FiveM threads start, to find injected code
+        • Overlay windows and windows hidden from screen capture (program path only)
+        • Programs that start with Windows (only rule matches and unsigned ones)
+        • Recent files list and crash reports (only rule matches)
+        • Defender history of cheats and hack tools
+        • PCI and USB device IDs (only DMA cards and programmable boards)
 
         Also sent: Windows version, architecture, last boot time.
         Not collected: passwords, cookies, browser history, messages, document contents or screenshots.
@@ -88,8 +94,8 @@ class MainForm : Form
             using var small = new Font("Segoe UI", 9);
             using var item = new Font("Segoe UI", 11);
             using var current = new Font("Segoe UI Semibold", 11);
-            g.FillPolygon(accent, new[] { new Point(28, 36), new Point(42, 36), new Point(42, 50) });
-            g.DrawString("Vicheck", brand, ink, 50, 27);
+            DrawMark(g, accent, Surface, 24, 27, 30);
+            g.DrawString("Vicheck", brand, ink, 58, 27);
             g.DrawLine(line, Side - 1, 0, Side - 1, 640);
             string[] steps = ["Agreement", "Access code", "Scan", "Results"];
             for (var i = 0; i < steps.Length; i++)
@@ -102,6 +108,16 @@ class MainForm : Form
             g.DrawString("Version " + Application.ProductVersion.Split('+')[0], small, muted, 28, 600);
         }
     };
+
+    // The logo: a V drawn as a check, cut by the scan line. Designed on a 64 x 64 grid.
+    static void DrawMark(Graphics g, Brush fill, Color behind, float x, float y, float size)
+    {
+        var k = size / 64f;
+        PointF P(float px, float py) => new(x + px * k, y + py * k);
+        g.FillPolygon(fill, new[] { P(6, 16), P(20, 16), P(28, 40), P(45, 8), P(60, 8), P(36, 56), P(20, 56) });
+        using var cut = new SolidBrush(behind);
+        g.FillRectangle(cut, x, y + 33 * k, size, 5 * k);
+    }
 
     static System.Drawing.Drawing2D.GraphicsPath Pill(RectangleF r, float d)
     {
@@ -179,7 +195,7 @@ class MainForm : Form
     static Button Primary(string text) => new()
     {
         Text = text, Location = new Point(30, 550), Size = new Size(540, 48), FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderSize = 0 },
-        BackColor = Accent, ForeColor = Color.FromArgb(23, 10, 0), Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
+        BackColor = Accent, ForeColor = Color.FromArgb(2, 8, 23), Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
     };
 
     const string Intro = """
@@ -207,7 +223,7 @@ class MainForm : Form
     static Button Secondary(string text) => new()
     {
         Text = text, Location = new Point(30, 550), Size = new Size(260, 48), FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderSize = 0 },
-        BackColor = Color.FromArgb(28, 26, 23), ForeColor = Ink, Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
+        BackColor = Color.FromArgb(17, 28, 56), ForeColor = Ink, Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
     };
 
     void ShowConsent()

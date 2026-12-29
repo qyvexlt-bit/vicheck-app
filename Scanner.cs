@@ -21,7 +21,9 @@ partial class Scanner(List<Rule> rules)
             ("Processes", Processes), ("FiveM modules", Modules), ("FiveM memory", Memory), ("FiveM folders", Folders),
             ("Prefetch", Prefetch), ("BAM", Bam), ("ShimCache", ShimCache), ("Launch log", LaunchLog), ("Deleted and renamed", Journal), ("UserAssist", UserAssist),
             ("Recycle Bin", RecycleBin), ("User folders", UserFolders), ("Discord downloads", DiscordDownloads), ("Defender", Defender), ("Boot security", BootSecurity), ("Drivers", Drivers), ("DNS cache", Dns), ("Trace cleaning", Cleaning),
-            ("Program history", History), ("Disguised files", Disguised), ("Vulnerable drivers", VulnerableDrivers)
+            ("Program history", History), ("Disguised files", Disguised), ("Vulnerable drivers", VulnerableDrivers),
+            ("FiveM threads", Threads), ("Overlays", Overlays), ("Autostart", Autostart), ("Recent and crashes", Leftovers),
+            ("Defender history", DefenderHistory), ("Hardware", Hardware)
         ];
         for (var i = 0; i < modules.Length; i++)
         {
@@ -76,6 +78,9 @@ partial class Scanner(List<Rule> rules)
         ["systeminformer"] = ("info", "process tool, also used by normal users"),
         ["processhacker"] = ("info", "process tool, also used by normal users"),
         ["x64dbg"] = ("info", "debugger, also used by developers"),
+        ["susano"] = ("warn", "FiveM cheat"),
+        ["modest-menu"] = ("warn", "GTA mod menu"),
+        ["reclass.net"] = ("warn", "game memory analysis tool"),
         ["bleachbit"] = ("info", "history cleaner"),
         ["privazer"] = ("info", "history cleaner")
     };

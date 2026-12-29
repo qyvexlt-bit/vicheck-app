@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>vicheck.ico</ApplicationIcon>
     <BaseUrl Condition="'$(BaseUrl)'==''">https://example.com</BaseUrl>
   </PropertyGroup>
   <ItemGroup>
