@@ -14,15 +14,23 @@ static class Program
 
 class MainForm : Form
 {
-    static readonly Color Back = ColorTranslator.FromHtml("#0B0D10");
-    static readonly Color Accent = ColorTranslator.FromHtml("#FF4A36");
+    // The same colours as the website.
+    static readonly Color Back = ColorTranslator.FromHtml("#000000");
+    static readonly Color Surface = ColorTranslator.FromHtml("#0E0D0C");
+    static readonly Color Line = ColorTranslator.FromHtml("#292520");
+    static readonly Color Ink = ColorTranslator.FromHtml("#F4F0EA");
+    static readonly Color Muted = ColorTranslator.FromHtml("#9D958A");
+    static readonly Color Accent = ColorTranslator.FromHtml("#FF7A1A");
 
     const string Disclosure = """
         This scan runs only with your consent. It reads:
         • Running processes and their program files (name, hash)
         • Modules loaded in FiveM and their signatures
+        • FiveM memory, read only, to find injected code (only its address and size are sent)
         • Files in the FiveM plugins and mods folders (all names, sizes, dates)
         • Prefetch, BAM, UserAssist, MuiCache and compatibility records of programs run
+        • ShimCache and the Windows program launch log
+        • The NTFS change journal for deleted and renamed files (only rule matches)
         • Headers of image, text, PDF, video and ini files in those folders, to find hidden programs
         • Installed driver services, and the PC maker and model (to spot virtual machines)
         • Recycle Bin, Downloads, Desktop and Temp (only rule matches)
@@ -58,8 +66,8 @@ class MainForm : Form
         DoubleBuffered = true;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Back;
-        Round(this, 28 * DeviceDpi / 96);
-        ForeColor = Color.White;
+        Round(this, 12 * DeviceDpi / 96);
+        ForeColor = Ink;
         Font = new Font("Segoe UI", 10);
         ShowConsent();
     }
@@ -69,29 +77,29 @@ class MainForm : Form
 
     Canvas Sidebar() => new()
     {
-        Size = new Size(Side, 640), BackColor = Color.FromArgb(16, 19, 24),
+        Size = new Size(Side, 640), BackColor = Surface,
         Draw = g =>
         {
-            using var halo = new System.Drawing.Drawing2D.GraphicsPath();
-            halo.AddEllipse(-180, -180, 420, 360);
-            using var glow = new System.Drawing.Drawing2D.PathGradientBrush(halo) { CenterColor = Color.FromArgb(90, Accent), SurroundColors = [Color.Transparent] };
-            g.FillPath(glow, halo);
             using var accent = new SolidBrush(Accent);
-            using var idle = new SolidBrush(Color.FromArgb(34, 38, 45));
-            using var brand = new Font("Segoe UI", 22, FontStyle.Bold);
+            using var ink = new SolidBrush(Ink);
+            using var muted = new SolidBrush(Muted);
+            using var line = new Pen(Line);
+            using var brand = new Font("Segoe UI", 17, FontStyle.Bold);
             using var small = new Font("Segoe UI", 9);
-            using var item = new Font("Segoe UI Semibold", 11);
-            g.DrawString("VICHECK", brand, Brushes.White, 24, 28);
-            g.DrawString("PC integrity scanner", small, Brushes.Gray, 28, 70);
+            using var item = new Font("Segoe UI", 11);
+            using var current = new Font("Segoe UI Semibold", 11);
+            g.FillPolygon(accent, new[] { new Point(28, 36), new Point(42, 36), new Point(42, 50) });
+            g.DrawString("Vicheck", brand, ink, 50, 27);
+            g.DrawLine(line, Side - 1, 0, Side - 1, 640);
             string[] steps = ["Agreement", "Access code", "Scan", "Results"];
             for (var i = 0; i < steps.Length; i++)
             {
-                var y = 140 + i * 60;
-                g.FillEllipse(i <= stage ? accent : idle, 28, y, 30, 30);
-                Center(g, i < stage ? "✓" : (i + 1).ToString(), 10, Color.White, 43, y + 15);
-                g.DrawString(steps[i], item, i == stage ? Brushes.White : Brushes.Gray, 70, y + 4);
+                var y = 112 + i * 40;
+                if (i == stage) g.FillRectangle(accent, 0, y - 2, 3, 26);
+                g.DrawString(steps[i], i == stage ? current : item, i == stage ? ink : muted, 28, y);
+                if (i < stage) g.DrawString("✓", current, accent, Side - 46, y);
             }
-            g.DrawString("Version " + Application.ProductVersion.Split('+')[0], small, Brushes.DimGray, 28, 600);
+            g.DrawString("Version " + Application.ProductVersion.Split('+')[0], small, muted, 28, 600);
         }
     };
 
@@ -127,33 +135,33 @@ class MainForm : Form
     };
 
     // Minimize and close, since the window has no system title bar.
-    Canvas WindowDots()
+    Canvas WindowButtons()
     {
-        var dots = new Canvas { Location = new Point(776, 14), Size = new Size(68, 24), Cursor = Cursors.Hand };
-        dots.Draw = g =>
+        var buttons = new Canvas { Location = new Point(780, 8), Size = new Size(72, 32), Cursor = Cursors.Hand, BackColor = Back };
+        buttons.Draw = g =>
         {
-            using var yellow = new SolidBrush(Color.FromArgb(255, 188, 46));
-            using var red = new SolidBrush(Accent);
-            g.FillEllipse(yellow, 10, 4, 16, 16);
-            g.FillEllipse(red, 42, 4, 16, 16);
+            using var pen = new Pen(Muted, 1.5f);
+            g.DrawLine(pen, 12, 16, 24, 16);
+            g.DrawLine(pen, 48, 10, 60, 22);
+            g.DrawLine(pen, 60, 10, 48, 22);
         };
-        dots.MouseClick += (_, e) =>
+        buttons.MouseClick += (_, e) =>
         {
-            if (e.X < dots.Width / 2) WindowState = FormWindowState.Minimized;
+            if (e.X < buttons.Width / 2) WindowState = FormWindowState.Minimized;
             else Close();
         };
-        return dots;
+        return buttons;
     }
 
     void Page(string title, params Control[] body)
     {
         Controls.Clear();
-        var heading = new Label { Text = title, ForeColor = Accent, Font = new Font("Segoe UI Semibold", 20), AutoSize = true, Location = new Point(Side + 28, 20) };
+        var heading = new Label { Text = title, ForeColor = Ink, Font = new Font("Segoe UI Semibold", 18), AutoSize = true, Location = new Point(Side + 28, 20) };
         foreach (var c in body) c.Left += Side;
         var side = Sidebar();
         Drag(side);
         Drag(heading);
-        Controls.Add(WindowDots());
+        Controls.Add(WindowButtons());
         Controls.Add(side);
         Controls.Add(heading);
         Controls.AddRange(body);
@@ -161,8 +169,7 @@ class MainForm : Form
         foreach (var c in Controls.Cast<Control>().ToArray())
         {
             c.Scale(new SizeF(DeviceDpi / 96f, DeviceDpi / 96f));
-            if (c is Button) Round(c, c.Height);
-            if (c is Panel) Round(c, 32 * DeviceDpi / 96);
+            if (c is Button or Panel) Round(c, 12 * DeviceDpi / 96);
         }
     }
 
@@ -172,26 +179,26 @@ class MainForm : Form
     static Button Primary(string text) => new()
     {
         Text = text, Location = new Point(30, 550), Size = new Size(540, 48), FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderSize = 0 },
-        BackColor = Accent, ForeColor = Back, Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
+        BackColor = Accent, ForeColor = Color.FromArgb(23, 10, 0), Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
     };
 
     const string Intro = """
-        00  BEFORE CONTINUING
+        Before continuing
         Read this agreement to the end. By pressing "I Agree" you accept it. If you do not agree, press "Decline & Exit" and nothing is scanned or sent. If you are under 18, ask a parent or guardian first.
 
-        01  WHAT THE SCAN DOES
+        What the scan does
         """;
 
     const string Outro = """
 
 
-        02  WHO SEES THE RESULTS
+        Who sees the results
         The licensed staff member who created your code and the panel admins. A short summary (check name, verdict, counts) may be posted to the staff Discord channel. Results are deleted from the panel after 30 days.
 
-        03  RESULTS AND DECISIONS
+        Results and decisions
         The scanner never bans anyone. Findings can be false positives and staff must review them.
 
-        04  YOUR CHOICE
+        Your choice
         Running the scan is voluntary. Server rules may still apply if you decline. Ask the server staff about your data or earlier deletion.
 
         Website and privacy notice: vicheck.xyz
@@ -200,23 +207,23 @@ class MainForm : Form
     static Button Secondary(string text) => new()
     {
         Text = text, Location = new Point(30, 550), Size = new Size(260, 48), FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderSize = 0 },
-        BackColor = Color.FromArgb(28, 32, 40), ForeColor = Color.Silver, Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
+        BackColor = Color.FromArgb(28, 26, 23), ForeColor = Ink, Font = new Font("Segoe UI Semibold", 11), Cursor = Cursors.Hand
     };
 
     void ShowConsent()
     {
         stage = 0;
-        var box = new SmoothPanel { Location = new Point(30, 100), Size = new Size(540, 435), AutoScroll = true, BackColor = Color.FromArgb(18, 21, 26) };
+        var box = new SmoothPanel { Location = new Point(30, 100), Size = new Size(540, 435), AutoScroll = true, BackColor = Surface };
         var y = 16;
         foreach (var line in (Intro + "\n" + Disclosure + Outro).Split('\n').Select(l => l.TrimEnd('\r')))
         {
-            var title = line.Length > 2 && char.IsDigit(line[0]) && char.IsDigit(line[1]);
-            var font = title ? new Font("Consolas", 11, FontStyle.Bold) : Font;
+            var title = line is "Before continuing" or "What the scan does" or "Who sees the results" or "Results and decisions" or "Your choice";
+            var font = title ? new Font("Segoe UI Semibold", 11) : Font;
             var height = TextRenderer.MeasureText(line.Length == 0 ? " " : line, font, new Size(490 * DeviceDpi / 96, int.MaxValue), TextFormatFlags.WordBreak).Height * 96 / DeviceDpi;
-            box.Controls.Add(new Label { Text = line, Font = font, Location = new Point(16, y), Size = new Size(500, height + 4), ForeColor = title ? Accent : Color.Gainsboro });
+            box.Controls.Add(new Label { Text = line, Font = font, Location = new Point(16, y), Size = new Size(500, height + 4), ForeColor = title ? Accent : Ink });
             y += height + (title ? 12 : 4);
         }
-        var read = new Label { Text = "0% read", Location = new Point(440, 66), Size = new Size(130, 24), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Accent, BackColor = Color.FromArgb(48, 22, 22) };
+        var read = new Label { Text = "0% read", Location = new Point(440, 66), Size = new Size(130, 24), ForeColor = Muted, TextAlign = ContentAlignment.MiddleRight };
         read.Size = new Size(96, 28);
         read.Left = 474;
         var decline = Secondary("Decline && Exit");
@@ -237,9 +244,8 @@ class MainForm : Form
         };
         agree.Click += (_, _) => { timer.Dispose(); ShowCode(); };
         decline.Click += (_, _) => Close();
-        Page("License Agreement", Info("Scroll to the bottom to continue.", 68, 24), read, box, decline, agree);
+        Page("Agreement", Info("Scroll to the bottom to continue.", 68, 24), read, box, decline, agree);
         read.BringToFront();
-        Round(read, read.Height);
         _ = SetWindowTheme(box.Handle, "DarkMode_Explorer", null);
         box.Focus();
         timer.Start();
@@ -256,15 +262,15 @@ class MainForm : Form
         {
             for (var i = 0; i < 6; i++)
             {
-                var x = 87 + i * 70 + (i > 2 ? 16 : 0);
+                var x = 90 + i * 68 + (i > 2 ? 14 : 0);
                 var active = i == code.TextLength && code.Enabled;
-                using var back = new SolidBrush(Color.FromArgb(18, 21, 26));
-                using var border = new Pen(active || i < code.TextLength ? Accent : Color.FromArgb(48, 53, 62), active ? 3 : 1.5f);
-                using var tile = Pill(new RectangleF(x, 10, 58, 76), 28);
+                using var back = new SolidBrush(Surface);
+                using var border = new Pen(active ? Accent : Line, active ? 2 : 1);
+                using var tile = Pill(new RectangleF(x, 10, 56, 72), 12);
                 g.FillPath(back, tile);
                 g.DrawPath(border, tile);
-                if (i < code.TextLength) Center(g, code.Text[i].ToString(), 30, Color.White, x + 29, 48);
-                else if (active && blink) Center(g, "|", 24, Accent, x + 29, 46);
+                if (i < code.TextLength) Center(g, code.Text[i].ToString(), 28, Ink, x + 28, 46);
+                else if (active && blink) Center(g, "|", 24, Accent, x + 28, 44);
             }
         };
         var status = Info("", 340, 80);
@@ -288,7 +294,7 @@ class MainForm : Form
             {
                 var session = await Api.Start(code.Text);
                 caret.Dispose();
-                await Correct(code.Text);
+                AcceptButton = null;
                 await Scan(session);
             }
             catch (Exception e)
@@ -319,51 +325,35 @@ class MainForm : Form
         g.DrawString(text, font, brush, x, y, format);
     }
 
-    // The six digits fly in from both sides, then "Correct" fades in.
-    async Task Correct(string code)
-    {
-        AcceptButton = null;
-        stage = 2;
-        var canvas = NewCanvas();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        canvas.Draw = g =>
-        {
-            var t = clock.ElapsedMilliseconds / 1000f;
-            for (var i = 0; i < code.Length; i++)
-            {
-                var p = Math.Clamp((t - i * 0.08f) / 0.6f, 0f, 1f);
-                var e = 1 - MathF.Pow(1 - p, 3);
-                var fromX = i < 3 ? -80f : 680f;
-                var fromY = 40f + i * 90;
-                Center(g, code[i].ToString(), 40, Color.White, fromX + (175 + i * 50 - fromX) * e, fromY + (230 - fromY) * e);
-            }
-            var alpha = (int)(255 * Math.Clamp((t - 1.1f) / 0.4f, 0f, 1f));
-            Center(g, "✓ Correct", 24, Color.FromArgb(alpha, Accent), 300, 320);
-        };
-        while (clock.ElapsedMilliseconds < 2200)
-        {
-            canvas.Invalidate();
-            await Task.Delay(16);
-        }
-    }
-
     async Task Scan(StartResponse session)
     {
+        stage = 2;
         var canvas = NewCanvas();
         var (target, step, shown) = (0, "Starting…", 0f);
         var done = new List<string>();
         canvas.Draw = g =>
         {
-            Center(g, $"{(int)MathF.Round(shown)}%", 64, Color.White, 300, 200);
-            using var track = new Pen(Color.FromArgb(34, 38, 45), 14) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
-            using var fill = (Pen)track.Clone();
-            fill.Color = Accent;
-            g.DrawLine(track, 70, 300, 530, 300);
-            if (shown > 0.5f) g.DrawLine(fill, 70, 300, 70 + 4.6f * shown, 300);
-            Center(g, step, 12, Color.Silver, 300, 345);
-            var recent = done.TakeLast(5).ToArray();
+            using var ink = new SolidBrush(Ink);
+            using var muted = new SolidBrush(Muted);
+            using var accent = new SolidBrush(Accent);
+            using var line = new SolidBrush(Line);
+            using var title = new Font("Segoe UI Semibold", 18);
+            using var big = new Font("Segoe UI Semibold", 44);
+            using var text = new Font("Segoe UI", 11);
+            g.DrawString("Scanning", title, ink, 26, 20);
+            g.DrawString($"{(int)MathF.Round(shown)}%", big, ink, 22, 110);
+            g.DrawString(step, text, accent, 30, 200);
+            g.FillRectangle(line, 30, 232, 540, 4);
+            g.FillRectangle(accent, 30, 232, 5.4f * shown, 4);
+            // The latest finished parts, newest on top.
+            var recent = done.TakeLast(8).Reverse().ToArray();
             for (var i = 0; i < recent.Length; i++)
-                Center(g, "✓  " + recent[i], 11, Color.FromArgb(70 + i * 45, Color.White), 300, 385 + i * 27);
+            {
+                var y = 268 + i * 36;
+                g.DrawString(recent[i], text, muted, 30, y);
+                g.DrawString("Done", text, muted, 528, y);
+                g.FillRectangle(line, 30, y + 28, 540, 1);
+            }
         };
         var progress = new Progress<(int Percent, string Step)>(p => {
             if (step != "Starting…") done.Add(step);

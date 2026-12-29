@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace VicheckScanner;
 
-class Scanner(List<Rule> rules)
+partial class Scanner(List<Rule> rules)
 {
     readonly List<Finding> findings = [];
     readonly Dictionary<string, string?> hashes = new(StringComparer.OrdinalIgnoreCase);
@@ -18,8 +18,8 @@ class Scanner(List<Rule> rules)
     {
         (string Name, Action Scan)[] modules =
         [
-            ("Processes", Processes), ("FiveM modules", Modules), ("FiveM folders", Folders),
-            ("Prefetch", Prefetch), ("BAM", Bam), ("UserAssist", UserAssist),
+            ("Processes", Processes), ("FiveM modules", Modules), ("FiveM memory", Memory), ("FiveM folders", Folders),
+            ("Prefetch", Prefetch), ("BAM", Bam), ("ShimCache", ShimCache), ("Launch log", LaunchLog), ("Deleted and renamed", Journal), ("UserAssist", UserAssist),
             ("Recycle Bin", RecycleBin), ("User folders", UserFolders), ("Discord downloads", DiscordDownloads), ("Defender", Defender), ("Boot security", BootSecurity), ("Drivers", Drivers), ("DNS cache", Dns), ("Trace cleaning", Cleaning),
             ("Program history", History), ("Disguised files", Disguised), ("Vulnerable drivers", VulnerableDrivers)
         ];
@@ -68,6 +68,12 @@ class Scanner(List<Rule> rules)
         ["xenos64"] = ("warn", "DLL injector"),
         ["cheatengine-x86_64"] = ("warn", "Cheat Engine memory editor"),
         ["cheatengine-x86_64-sse4-avx2"] = ("warn", "Cheat Engine memory editor"),
+        ["ksdumper"] = ("warn", "dumps protected process memory"),
+        ["ksdumperclient"] = ("warn", "dumps protected process memory"),
+        ["drvmap"] = ("warn", "loads unsigned kernel drivers"),
+        ["eulen"] = ("warn", "FiveM cheat loader"),
+        ["redengine"] = ("warn", "FiveM cheat loader"),
+        ["systeminformer"] = ("info", "process tool, also used by normal users"),
         ["processhacker"] = ("info", "process tool, also used by normal users"),
         ["x64dbg"] = ("info", "debugger, also used by developers"),
         ["bleachbit"] = ("info", "history cleaner"),
