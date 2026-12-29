@@ -1,18 +1,95 @@
-name: build
-on: [workflow_dispatch, push]
+
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+
 permissions:
   contents: write
+
 jobs:
   exe:
     runs-on: windows-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract ZIP and replace files
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "*.zip" -File |
+            Select-Object -First 1
+
+          if ($zip) {
+            $temp = Join-Path $env:RUNNER_TEMP "zip_extract"
+
+            Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path $temp | Out-Null
+
+            Expand-Archive -Path $zip.FullName -DestinationPath $temp -Force
+
+            Get-ChildItem -Force |
+              Where-Object {
+                $_.Name -notin @(".git", ".github") -and
+                $_.FullName -ne $zip.FullName
+              } |
+              Remove-Item -Recurse -Force
+
+            Get-ChildItem -Path $temp -Force |
+              Move-Item -Destination .
+
+            Remove-Item $temp -Recurse -Force
+            Remove-Item $zip.FullName -Force
+          }
+
+      - name: Git commit and push
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Update project from ZIP"
+            git push
+          }
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: |
-          $p = (Get-ChildItem -Recurse -Filter VicheckScanner.csproj)[0].FullName
-          dotnet publish $p -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:BaseUrl=https://vicheck.xyz -o out
-      - run: gh release create v${{ github.run_number }} out/VicheckScanner.exe --title "Vicheck ${{ github.run_number }}"
+
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          $p = (Get-ChildItem -Recurse -Filter VicheckScanner.csproj |
+            Select-Object -First 1).FullName
+
+          if (-not $p) {
+            throw "VicheckScanner.csproj not found!"
+          }
+
+          dotnet publish $p -c Release -r win-x64 `
+            --self-contained `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:BaseUrl=https://vicheck.xyz `
+            -o out
+
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "v${{ github.run_number }}" `
+            out/VicheckScanner.exe `
+            --title "Vicheck ${{ github.run_number }}" `
+            --notes "Automated build"
