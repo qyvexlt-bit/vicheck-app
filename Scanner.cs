@@ -23,7 +23,8 @@ partial class Scanner(List<Rule> rules)
             ("Recycle Bin", RecycleBin), ("User folders", UserFolders), ("Discord downloads", DiscordDownloads), ("Defender", Defender), ("Boot security", BootSecurity), ("Drivers", Drivers), ("DNS cache", Dns), ("Trace cleaning", Cleaning),
             ("Program history", History), ("Disguised files", Disguised), ("Vulnerable drivers", VulnerableDrivers),
             ("FiveM threads", Threads), ("Overlays", Overlays), ("Autostart", Autostart), ("Recent and crashes", Leftovers),
-            ("Defender history", DefenderHistory), ("Hardware", Hardware)
+            ("Defender history", DefenderHistory), ("Hardware", Hardware),
+            ("File contents", Contents), ("Archives", Archives), ("Download sources", DownloadSources), ("Command history", CommandHistory), ("Injection points", Injection)
         ];
         for (var i = 0; i < modules.Length; i++)
         {
@@ -42,9 +43,11 @@ partial class Scanner(List<Rule> rules)
         return profile.Length > 0 ? s.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase) : s;
     }
 
-    void Add(string category, string severity, string title, string detail, DateTimeOffset? time = null)
+    void Add(string category, string severity, string title, string detail, DateTimeOffset? time = null, string? file = null)
     {
-        var f = new Finding(category, severity, Cut(Redact(title), 200), Cut(Redact(detail), 500), time);
+        // Flagged files carry a fingerprint, so staff can look them up.
+        var sha = severity != "info" && file is not null && File.Exists(file) ? Hash(file) : null;
+        var f = new Finding(category, severity, Cut(Redact(title), 200), Cut(Redact(detail), 500), time, sha);
         // Keep the last 1000 slots for warn and detect, so file listings cannot crowd them out.
         if (findings.Count < (severity == "info" ? 4000 : 5000) && seen.Add($"{category}|{title}|{detail}|{time}")) findings.Add(f);
     }
@@ -81,6 +84,12 @@ partial class Scanner(List<Rule> rules)
         ["susano"] = ("warn", "FiveM cheat"),
         ["modest-menu"] = ("warn", "GTA mod menu"),
         ["reclass.net"] = ("warn", "game memory analysis tool"),
+        ["gh injector - x64"] = ("warn", "DLL injector"),
+        ["gh injector - x86"] = ("warn", "DLL injector"),
+        ["extremeinjector"] = ("warn", "DLL injector"),
+        ["cheatengine-i386"] = ("warn", "Cheat Engine memory editor"),
+        ["kdu"] = ("warn", "loads unsigned kernel drivers"),
+        ["ccleaner64"] = ("info", "history cleaner, common on normal PCs"),
         ["bleachbit"] = ("info", "history cleaner"),
         ["privazer"] = ("info", "history cleaner")
     };
@@ -88,7 +97,7 @@ partial class Scanner(List<Rule> rules)
     void KnownTool(string category, string name, string path, DateTimeOffset? time)
     {
         if (Tools.TryGetValue(Stem(name), out var tool))
-            Add(category, tool.Severity, "Known tool: " + name, $"{tool.Note}: {path}", time);
+            Add(category, tool.Severity, "Known tool: " + name, $"{tool.Note}: {path}", time, path);
     }
 
     void Check(string category, string path, DateTimeOffset? time = null, bool hash = true)
@@ -104,7 +113,7 @@ partial class Scanner(List<Rule> rules)
                 "sha256" => hash && r.Value.Equals(Hash(path), StringComparison.OrdinalIgnoreCase),
                 _ => false
             };
-            if (hit) Add(category, r.Severity, name, $"Matched {r.Type} rule '{r.Value}': {path}", time);
+            if (hit) Add(category, r.Severity, name, $"Matched {r.Type} rule '{r.Value}': {path}", time, path);
         }
 
         KnownTool(category, name, path, time);
@@ -118,7 +127,7 @@ partial class Scanner(List<Rule> rules)
         foreach (var r in rules)
             if ((r.Type == "filename" && FileSystemName.MatchesSimpleExpression(r.Value, original)) ||
                 (r.Type == "process" && Stem(r.Value).Equals(Stem(original), StringComparison.OrdinalIgnoreCase)))
-                Add(category, r.Severity, "Renamed file: " + name, $"Original name '{original}' matched '{r.Value}': {path}", time);
+                Add(category, r.Severity, "Renamed file: " + name, $"Original name '{original}' matched '{r.Value}': {path}", time, path);
     }
 
     static IEnumerable<string> UserFiles(params string[] extensions)
@@ -163,7 +172,7 @@ partial class Scanner(List<Rule> rules)
                 if (reader.ReadUInt32() != 0x4550) continue;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            Add("Disguised files", "warn", "Program with a false extension: " + Path.GetFileName(file), file, File.GetLastWriteTimeUtc(file));
+            Add("Disguised files", "warn", "Program with a false extension: " + Path.GetFileName(file), file, File.GetLastWriteTimeUtc(file), file);
             Check("Disguised files", file);
         }
     }
@@ -178,13 +187,15 @@ partial class Scanner(List<Rule> rules)
             ["gdrv.sys"] = "Gigabyte driver, also installed by Gigabyte tools",
             ["rtcore64.sys"] = "MSI Afterburner driver, common on normal PCs",
             ["dbutil_2_3.sys"] = "Dell firmware driver with a known flaw",
-            ["dbk64.sys"] = "Cheat Engine driver"
+            ["dbk64.sys"] = "Cheat Engine driver",
+            ["winring0x64.sys"] = "WinRing0 driver, also used by monitoring tools",
+            ["physmem.sys"] = "driver that exposes physical memory"
         };
         void Report(string path, string source)
         {
             var name = Path.GetFileName(path.Trim('"'));
             if (known.TryGetValue(name, out var note))
-                Add("Vulnerable drivers", name.Equals("rtcore64.sys", StringComparison.OrdinalIgnoreCase) ? "info" : "warn", name, $"{note}. {source}: {path}");
+                Add("Vulnerable drivers", name.ToLowerInvariant() is "rtcore64.sys" or "winring0x64.sys" ? "info" : "warn", name, $"{note}. {source}: {path}");
         }
         using var services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
         foreach (var service in services?.GetSubKeyNames() ?? [])
@@ -238,7 +249,7 @@ partial class Scanner(List<Rule> rules)
             File.WriteAllLines(temp, list);
             var script = "Get-Content -LiteralPath '" + temp.Replace("'", "''") + "' -Encoding UTF8 | ForEach-Object { try { \"$((Get-AuthenticodeSignature -LiteralPath $_).Status)|$_\" } catch {} }";
             foreach (var parts in PowerShell(script).Select(l => l.Split('|', 2)).Where(p => p.Length == 2 && p[0] != "Valid"))
-                Add(category, severity?.Invoke(parts[1], parts[0]) ?? "warn", "Unsigned file: " + Path.GetFileName(parts[1]), $"Signature {parts[0]}: {parts[1]}");
+                Add(category, severity?.Invoke(parts[1], parts[0]) ?? "warn", "Unsigned file: " + Path.GetFileName(parts[1]), $"Signature {parts[0]}: {parts[1]}", file: parts[1]);
         }
         finally { File.Delete(temp); }
     }
@@ -344,7 +355,7 @@ partial class Scanner(List<Rule> rules)
                 }
                 catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
                 try { foreach (ProcessModule m in p.Modules) { Check("FiveM modules", m.FileName); dlls.Add(m.FileName);
-                    if (InUserFolder(m.FileName) && !OwnFile(m.FileName)) Add("FiveM modules", "warn", "Module loaded from a user folder: " + m.ModuleName, m.FileName); } }
+                    if (InUserFolder(m.FileName) && !OwnFile(m.FileName)) Add("FiveM modules", "warn", "Module loaded from a user folder: " + m.ModuleName, m.FileName, file: m.FileName); } }
                 catch (Exception e) { Add("FiveM modules", "info", $"Could not read {p.ProcessName}", e.Message); }
             }
         if (!found) Add("FiveM modules", "info", "FiveM is not running", "No modules to inspect.");
@@ -382,6 +393,9 @@ partial class Scanner(List<Rule> rules)
             var name = Path.GetFileNameWithoutExtension(file);
             var dash = name.LastIndexOf('-');
             Check("Prefetch", dash > 0 ? name[..dash] : name, File.GetLastWriteTimeUtc(file), false);
+            // Windows never does this itself. It stops a record from being updated.
+            if (File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly))
+                Add("Trace cleaning", "warn", "Prefetch record locked: " + name, "The record is set to read-only.");
         }
     }
 
@@ -414,6 +428,8 @@ partial class Scanner(List<Rule> rules)
             var path = value;
             foreach (var (device, letter) in drives)
                 if (path.StartsWith(device, StringComparison.OrdinalIgnoreCase)) path = letter + path[device.Length..];
+            if (path.StartsWith(@"\Device\HarddiskVolume", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                Add("BAM", "info", "Ran from a drive that is not connected: " + Path.GetFileName(path), path, FileTime(data, 0));
             Check("BAM", path, FileTime(data, 0));
             Deleted("BAM", path, FileTime(data, 0));
         }
@@ -486,7 +502,7 @@ partial class Scanner(List<Rule> rules)
         foreach (var parts in lines.Select(l => l.Split('|', 2)).Where(p => p.Length == 2))
         {
             if (parts[0] != "Valid")
-                Add("Drivers", "warn", Path.GetFileName(parts[1]), $"Signature {parts[0]}: {parts[1]}");
+                Add("Drivers", "warn", Path.GetFileName(parts[1]), $"Signature {parts[0]}: {parts[1]}", file: parts[1]);
             Check("Drivers", parts[1]);
         }
     }

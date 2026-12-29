@@ -5,7 +5,7 @@ namespace VicheckScanner;
 
 record Rule(string Type, string Value, string Severity);
 record StartResponse(string Token, List<Rule> Rules);
-record Finding(string Category, string Severity, string Title, string Detail, DateTimeOffset? Time);
+record Finding(string Category, string Severity, string Title, string Detail, DateTimeOffset? Time, string? Sha256 = null);
 
 static class Api
 {

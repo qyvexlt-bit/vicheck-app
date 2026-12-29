@@ -73,7 +73,9 @@ partial class Scanner
             }
             var m = JournalLine().Match(line);
             if (!m.Success) continue;
-            read++;
+            // The first entry is the oldest one kept.
+            if (++read == 1 && DateTimeOffset.TryParse(m.Groups["time"].Value, out var first) && DateTimeOffset.Now - first is { TotalMinutes: >= 0 and < 60 })
+                Add("Trace cleaning", "warn", "Change journal is very new", "Its oldest entry is under an hour old. It may have been deleted.", first);
             var reason = Convert.ToUInt32(m.Groups["reason"].Value, 16);
             if ((reason & (deleted | oldName)) == 0) continue;
             var name = m.Groups["name"].Value;

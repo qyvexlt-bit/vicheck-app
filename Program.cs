@@ -40,6 +40,11 @@ class MainForm : Form
         • Running drivers and their signatures
         • DNS cache and hosts file (only matches to banned domains or this panel are reported)
         • Signs of trace cleaning: Prefetch, event log clearing, key services
+        • The inside of running, FiveM plugin and user folder programs, to find cheat code (contents are not sent)
+        • File names inside zip archives in your folders (only rule matches)
+        • Where downloaded files came from (only banned domains are reported)
+        • PowerShell command history, for trace cleaning commands (the commands are not sent)
+        • A SHA-256 fingerprint of each flagged file is sent, so staff can look it up
         • Where FiveM threads start, to find injected code
         • Overlay windows and windows hidden from screen capture (program path only)
         • Programs that start with Windows (only rule matches and unsigned ones)
