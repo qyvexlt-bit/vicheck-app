@@ -79,7 +79,7 @@ partial class Scanner
             var reason = Convert.ToUInt32(m.Groups["reason"].Value, 16);
             if ((reason & (deleted | oldName)) == 0) continue;
             var name = m.Groups["name"].Value;
-            if (Path.GetExtension(name).ToLowerInvariant() is not (".exe" or ".dll" or ".sys" or ".asi" or ".lua" or ".zip" or ".rar" or ".7z")) continue;
+            if (Path.GetExtension(name).ToLowerInvariant() is not (".exe" or ".dll" or ".sys" or ".asi" or ".lua" or ".jar" or ".zip" or ".rar" or ".7z")) continue;
             Matches("Deleted and renamed", name, (reason & deleted) != 0 ? "Deleted" : "Renamed",
                 DateTimeOffset.TryParse(m.Groups["time"].Value, out var t) ? t : null);
         }
@@ -128,6 +128,8 @@ partial class Scanner
                 try
                 {
                     var found = new HashSet<nint>();
+                    var said = new HashSet<string>();
+                    var budget = 512_000_000L;
                     var header = new byte[0x1000];
                     nint address = 0;
                     var clock = Stopwatch.StartNew();
@@ -143,6 +145,23 @@ partial class Scanner
                             found.Add(region.AllocationBase);
                             Add("FiveM memory", "warn", "Hidden module in FiveM",
                                 $"Program image with no file at 0x{region.AllocationBase:X}, {region.Size / 1024} KB executable");
+                        }
+                        // Read what runnable private memory says, for staff strings and inside hidden modules.
+                        var hidden = found.Contains(region.AllocationBase);
+                        if (region.State == 0x1000 && region.Type == 0x20000 && (region.Protect & 0xF0) != 0 && (region.Protect & 0x100) == 0 &&
+                            (hidden || rules.Any(r => r.Type == "string")) && budget > 0)
+                        {
+                            var data = new byte[(int)Math.Min(region.Size, 8_000_000)];
+                            if (ReadProcessMemory(handle, region.BaseAddress, data, data.Length, out _))
+                            {
+                                budget -= data.Length;
+                                var (cheats, strings) = MemoryText(data, hidden);
+                                if (cheats.Count >= 2 && said.Add("words" + region.AllocationBase))
+                                    Add("FiveM memory", "warn", "Cheat features in a hidden module",
+                                        $"At 0x{region.AllocationBase:X}: {string.Join(", ", cheats.Take(6))}");
+                                foreach (var r in strings.Where(r => said.Add(r.Value)))
+                                    Add("FiveM memory", r.Severity, "String found in FiveM memory", $"'{r.Value}' at 0x{region.BaseAddress:X}");
+                            }
                         }
                         var next = region.BaseAddress + region.Size;
                         if (next <= address) break;

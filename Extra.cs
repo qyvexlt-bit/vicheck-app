@@ -160,15 +160,18 @@ partial class Scanner
                 Add("Defender history", "warn", parts[0], parts[1]);
     }
 
+    // Vendor and product only: no revision, subsystem or serial number.
+    static string ChipId(string key) => string.Join('&', key.Split('&').Take(2));
+
     // DMA cards and mouse emulators. These are hints only: the same chips exist in normal hardware.
     void Hardware()
     {
         using var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI");
-        foreach (var id in pci?.GetSubKeyNames() ?? [])
+        foreach (var id in (pci?.GetSubKeyNames() ?? []).Select(ChipId).Distinct())
             if (id.StartsWith("VEN_10EE", StringComparison.OrdinalIgnoreCase))
                 Add("Hardware", "warn", "Xilinx FPGA card (common in DMA cheats)", id);
         using var usb = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB");
-        foreach (var id in usb?.GetSubKeyNames() ?? [])
+        foreach (var id in (usb?.GetSubKeyNames() ?? []).Select(ChipId).Distinct())
             if (new[] { "VID_2341", "VID_1B4F", "VID_2E8A" }.Any(v => id.StartsWith(v, StringComparison.OrdinalIgnoreCase)))
                 Add("Hardware", "info", "Programmable USB board was connected (can emulate a mouse)", id);
     }

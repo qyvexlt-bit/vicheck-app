@@ -4,7 +4,7 @@ using System.Reflection;
 namespace VicheckScanner;
 
 record Rule(string Type, string Value, string Severity);
-record StartResponse(string Token, List<Rule> Rules);
+record StartResponse(string Token, List<Rule> Rules, string? Game = null);
 record Finding(string Category, string Severity, string Title, string Detail, DateTimeOffset? Time, string? Sha256 = null);
 
 static class Api
@@ -21,7 +21,7 @@ static class Api
 
     public static async Task<StartResponse> Start(string code)
     {
-        using var res = await Http.PostAsJsonAsync(Url("/api/agent/start"), new { code });
+        using var res = await Http.PostAsJsonAsync(Url("/api/agent/start"), new { code, games = true });
         res.EnsureSuccessStatusCode();
         return await res.Content.ReadFromJsonAsync<StartResponse>() ?? throw new InvalidDataException("Empty response.");
     }

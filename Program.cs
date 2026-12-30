@@ -15,12 +15,12 @@ static class Program
 class MainForm : Form
 {
     // The same colours as the website.
-    static readonly Color Back = ColorTranslator.FromHtml("#04070F");
-    static readonly Color Surface = ColorTranslator.FromHtml("#0A1122");
-    static readonly Color Line = ColorTranslator.FromHtml("#1B294C");
+    static readonly Color Back = ColorTranslator.FromHtml("#020409");
+    static readonly Color Surface = ColorTranslator.FromHtml("#080D18");
+    static readonly Color Line = ColorTranslator.FromHtml("#182440");
     static readonly Color Ink = ColorTranslator.FromHtml("#EDF2FF");
     static readonly Color Muted = ColorTranslator.FromHtml("#8D9ABD");
-    static readonly Color Accent = ColorTranslator.FromHtml("#3B74FF");
+    static readonly Color Accent = ColorTranslator.FromHtml("#2F7BFF");
 
     const string Disclosure = """
         This scan runs only with your consent. It reads:
@@ -28,14 +28,15 @@ class MainForm : Form
         • Modules loaded in FiveM and their signatures
         • FiveM memory, read only, to find injected code (only its address and size are sent)
         • Files in the FiveM plugins and mods folders (all names, sizes, dates)
+        • Game data in the FiveM citizen and mods folders, including inside .rpf archives (only findings are sent)
         • Prefetch, BAM, UserAssist, MuiCache and compatibility records of programs run
         • ShimCache and the Windows program launch log
         • The NTFS change journal for deleted and renamed files (only rule matches)
-        • Headers of image, text, PDF, video and ini files in those folders, to find hidden programs
+        • In Downloads, Desktop and Temp only programs, scripts and archives are opened. Pictures and documents are not
         • Installed driver services, and the PC maker and model (to spot virtual machines)
         • Recycle Bin, Downloads, Desktop and Temp (only rule matches)
-        • Programs run from those folders and later deleted
-        • Names of programs and archives there that came from Discord
+        • Deleted programs from those folders, only if a cheat rule names them
+        • Files there that came from Discord, only if a cheat rule names them
         • Defender exclusions and status, boot security settings
         • Running drivers and their signatures
         • DNS cache and hosts file (only matches to banned domains or this panel are reported)
@@ -43,14 +44,22 @@ class MainForm : Form
         • The inside of running, FiveM plugin and user folder programs, to find cheat code (contents are not sent)
         • File names inside zip archives in your folders (only rule matches)
         • Where downloaded files came from (only banned domains are reported)
-        • PowerShell command history, for trace cleaning commands (the commands are not sent)
+        • PowerShell command history, only for a fixed list of trace cleaning commands (only the name of the sign is sent)
         • A SHA-256 fingerprint of each flagged file is sent, so staff can look it up
+
+        • FiveM: menu scripts (.lua) in your folders, DLLs that load with the game,
+          text in private runnable FiveM memory (only matches are sent)
+
+        Staff choose the game. A FiveM check also runs the Minecraft and macro items below:
+        • Minecraft: jar files in your folders and .minecraft, resource pack names, Java agents
+        • Roblox: folders left by known script executors
+        • Rust: mouse macro scripts in your folders
         • Where FiveM threads start, to find injected code
         • Overlay windows and windows hidden from screen capture (program path only)
         • Programs that start with Windows (only rule matches and unsigned ones)
         • Recent files list and crash reports (only rule matches)
         • Defender history of cheats and hack tools
-        • PCI and USB device IDs (only DMA cards and programmable boards)
+        • PCI and USB device IDs (vendor and product code of DMA cards and programmable boards only)
 
         Also sent: Windows version, architecture, last boot time.
         Not collected: passwords, cookies, browser history, messages, document contents or screenshots.
@@ -78,6 +87,9 @@ class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Back;
         Round(this, 12 * DeviceDpi / 96);
+        spin.Tick += (_, _) => { turn += 0.028f; rail?.Invalidate(); };
+        if (SystemInformation.IsMenuAnimationEnabled) spin.Start(); else turn = -0.6f;
+        FormClosed += (_, _) => spin.Dispose();
         ForeColor = Ink;
         Font = new Font("Segoe UI", 10);
         ShowConsent();
@@ -86,42 +98,68 @@ class MainForm : Form
     const int Side = 260;
     int stage;
 
-    Canvas Sidebar() => new()
+    // One clock turns the logo for as long as the window is open.
+    readonly System.Windows.Forms.Timer spin = new() { Interval = 33 };
+    Canvas? rail;
+    float turn;
+
+    Canvas Sidebar()
     {
-        Size = new Size(Side, 640), BackColor = Surface,
-        Draw = g =>
+        var side = new Canvas { Size = new Size(Side, 640), BackColor = Surface };
+        side.Draw = g =>
         {
             using var accent = new SolidBrush(Accent);
             using var ink = new SolidBrush(Ink);
             using var muted = new SolidBrush(Muted);
             using var line = new Pen(Line);
-            using var brand = new Font("Segoe UI", 17, FontStyle.Bold);
-            using var small = new Font("Segoe UI", 9);
+            using var dot = new SolidBrush(Color.FromArgb(34, Accent));
+            using var brand = new Font("Bahnschrift", 19, FontStyle.Bold);
+            using var small = new Font("Consolas", 9);
             using var item = new Font("Segoe UI", 11);
             using var current = new Font("Segoe UI Semibold", 11);
-            DrawMark(g, accent, Surface, 24, 27, 30);
-            g.DrawString("Vicheck", brand, ink, 58, 27);
-            g.DrawLine(line, Side - 1, 0, Side - 1, 640);
+            // The same pixel field as the website, thinning out downwards.
+            for (var x = 0; x < 20; x++)
+                for (var y = 0; y < 15; y++)
+                    if ((x * 37 + y * 91) % 11 < 5 - Math.Sqrt((x - 10) * (x - 10) + (y - 6) * (y - 6)) / 2.2)
+                        g.FillRectangle(dot, x * 13 + 2, y * 13 + 14, 10, 10);
+            DrawSolid(g, 62, 34, 136, MathF.Sin(turn) * 0.66f);
+            using var middle = new StringFormat { Alignment = StringAlignment.Center };
+            g.DrawString("Vicheck", brand, ink, Side / 2f, 180, middle);
+            g.DrawLine(line, 24, 232, Side - 24, 232);
             string[] steps = ["Agreement", "Access code", "Scan", "Results"];
             for (var i = 0; i < steps.Length; i++)
             {
-                var y = 112 + i * 40;
-                if (i == stage) g.FillRectangle(accent, 0, y - 2, 3, 26);
-                g.DrawString(steps[i], i == stage ? current : item, i == stage ? ink : muted, 28, y);
-                if (i < stage) g.DrawString("✓", current, accent, Side - 46, y);
+                var y = 254 + i * 46;
+                using var box = Pill(new RectangleF(24, y, 28, 28), 8);
+                if (i <= stage) g.FillPath(accent, box); else g.DrawPath(line, box);
+                Center(g, i < stage ? "✓" : (i + 1).ToString(), 10, i <= stage ? Color.FromArgb(2, 8, 23) : Muted, 38, y + 14);
+                g.DrawString(steps[i], i == stage ? current : item, i == stage ? ink : muted, 64, y + 4);
             }
-            g.DrawString("Version " + Application.ProductVersion.Split('+')[0], small, muted, 28, 600);
-        }
-    };
+            g.DrawLine(line, Side - 1, 0, Side - 1, 640);
+            g.DrawString("v" + Application.ProductVersion.Split('+')[0], small, muted, 24, 604);
+        };
+        return rail = side;
+    }
 
-    // The logo: a V drawn as a check, cut by the scan line. Designed on a 64 x 64 grid.
-    static void DrawMark(Graphics g, Brush fill, Color behind, float x, float y, float size)
+    // The mark on a 100 x 100 grid: scattered pieces coming back together as a solid stroke.
+    static readonly PointF[][] Solid = [[new(36, 82), new(66, 16), new(90, 16), new(56, 82)], [new(34, 66), new(48, 66), new(48, 80), new(34, 80)], [new(26, 49), new(40, 49), new(40, 63), new(26, 63)]];
+    static readonly PointF[][] Bits = [[new(18, 32), new(31, 32), new(31, 45), new(18, 45)], [new(8, 18), new(18, 18), new(18, 28), new(8, 28)], [new(28, 15), new(35, 15), new(35, 22), new(28, 22)]];
+
+    // Turned around its upright axis: narrower, with its side showing behind it.
+    static void DrawSolid(Graphics g, float x, float y, float size, float angle)
     {
-        var k = size / 64f;
-        PointF P(float px, float py) => new(x + px * k, y + py * k);
-        g.FillPolygon(fill, new[] { P(6, 16), P(20, 16), P(28, 40), P(45, 8), P(60, 8), P(36, 56), P(20, 56) });
-        using var cut = new SolidBrush(behind);
-        g.FillRectangle(cut, x, y + 33 * k, size, 5 * k);
+        var k = size / 100f;
+        var (wide, depth) = (MathF.Cos(angle), MathF.Sin(angle) * size * 0.16f);
+        PointF[] At(PointF[] shape, float back) => shape.Select(p => new PointF(x + size / 2 + (p.X - 49) * k * wide + back, y + (p.Y + 1.5f) * k)).ToArray();
+        for (var i = 14; i >= 1; i--)
+        {
+            using var side = new SolidBrush(Color.FromArgb(14, 40 + (14 - i) * 3, 96 + (14 - i) * 5));
+            foreach (var shape in Solid.Concat(Bits)) g.FillPolygon(side, At(shape, depth * i / 14f));
+        }
+        using var solid = new SolidBrush(Color.FromArgb(47, 123, 255));
+        using var bits = new SolidBrush(Color.FromArgb(156, 195, 255));
+        foreach (var shape in Solid) g.FillPolygon(solid, At(shape, 0));
+        foreach (var shape in Bits) g.FillPolygon(bits, At(shape, 0));
     }
 
     static System.Drawing.Drawing2D.GraphicsPath Pill(RectangleF r, float d)
@@ -177,7 +215,7 @@ class MainForm : Form
     void Page(string title, params Control[] body)
     {
         Controls.Clear();
-        var heading = new Label { Text = title, ForeColor = Ink, Font = new Font("Segoe UI Semibold", 18), AutoSize = true, Location = new Point(Side + 28, 20) };
+        var heading = new Label { Text = title, ForeColor = Ink, Font = new Font("Bahnschrift", 20, FontStyle.Bold), AutoSize = true, Location = new Point(Side + 28, 20) };
         foreach (var c in body) c.Left += Side;
         var side = Sidebar();
         Drag(side);
@@ -210,17 +248,29 @@ class MainForm : Form
         What the scan does
         """;
 
-    const string Outro = """
+    // Filled in at build time: see Controller and Contact in the project file.
+    static string About(string key) => System.Reflection.CustomAttributeExtensions
+        .GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(MainForm).Assembly)
+        .FirstOrDefault(a => a.Key == key)?.Value ?? "not set";
 
+    static string Outro => $"""
 
         Who sees the results
-        The licensed staff member who created your code and the panel admins. A short summary (check name, verdict, counts) may be posted to the staff Discord channel. Results are deleted from the panel after 30 days.
+        The licensed staff member who created your code and the panel admins. A short summary (check name, verdict, counts) may be posted to the staff Discord channel.
+
+        Data controller and legal basis
+        Controller: {About("Controller")}
+        Contact: {About("Contact")}
+        Your data is processed to check for cheats, on the basis of your consent (GDPR Article 6(1)(a)). The hosting and database providers of the panel store it for the controller.
+
+        Deletion and your rights
+        Results are deleted automatically 30 days after the check was created. Before that you can ask the contact above for a copy, a correction or deletion, or withdraw your consent. Withdrawing does not undo checks already made. You can also complain to your data protection authority (in Lithuania: vdai.lrv.lt).
 
         Results and decisions
         The scanner never bans anyone. Findings can be false positives and staff must review them.
 
         Your choice
-        Running the scan is voluntary. Server rules may still apply if you decline. Ask the server staff about your data or earlier deletion.
+        Running the scan is voluntary. Server rules may still apply if you decline.
 
         Website and privacy notice: vicheck.xyz
         """;
@@ -238,10 +288,10 @@ class MainForm : Form
         var y = 16;
         foreach (var line in (Intro + "\n" + Disclosure + Outro).Split('\n').Select(l => l.TrimEnd('\r')))
         {
-            var title = line is "Before continuing" or "What the scan does" or "Who sees the results" or "Results and decisions" or "Your choice";
+            var title = line is "Before continuing" or "What the scan does" or "Who sees the results" or "Data controller and legal basis" or "Deletion and your rights" or "Results and decisions" or "Your choice";
             var font = title ? new Font("Segoe UI Semibold", 11) : Font;
             var height = TextRenderer.MeasureText(line.Length == 0 ? " " : line, font, new Size(490 * DeviceDpi / 96, int.MaxValue), TextFormatFlags.WordBreak).Height * 96 / DeviceDpi;
-            box.Controls.Add(new Label { Text = line, Font = font, Location = new Point(16, y), Size = new Size(500, height + 4), ForeColor = title ? Accent : Ink });
+            box.Controls.Add(new Label { UseMnemonic = false, Text = line, Font = font, Location = new Point(16, y), Size = new Size(500, height + 4), ForeColor = title ? Accent : Ink });
             y += height + (title ? 12 : 4);
         }
         var read = new Label { Text = "0% read", Location = new Point(440, 66), Size = new Size(130, 24), ForeColor = Muted, TextAlign = ContentAlignment.MiddleRight };
@@ -352,35 +402,49 @@ class MainForm : Form
         var canvas = NewCanvas();
         var (target, step, shown) = (0, "Starting…", 0f);
         var done = new List<string>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         canvas.Draw = g =>
         {
             using var ink = new SolidBrush(Ink);
             using var muted = new SolidBrush(Muted);
             using var accent = new SolidBrush(Accent);
             using var line = new SolidBrush(Line);
-            using var title = new Font("Segoe UI Semibold", 18);
-            using var big = new Font("Segoe UI Semibold", 44);
-            using var text = new Font("Segoe UI", 11);
-            g.DrawString("Scanning", title, ink, 26, 20);
-            g.DrawString($"{(int)MathF.Round(shown)}%", big, ink, 22, 110);
-            g.DrawString(step, text, accent, 30, 200);
-            g.FillRectangle(line, 30, 232, 540, 4);
-            g.FillRectangle(accent, 30, 232, 5.4f * shown, 4);
-            // The latest finished parts, newest on top.
-            var recent = done.TakeLast(8).Reverse().ToArray();
-            for (var i = 0; i < recent.Length; i++)
+            using var panel = new SolidBrush(Surface);
+            using var border = new Pen(Line);
+            using var title = new Font("Bahnschrift", 20, FontStyle.Bold);
+            using var big = new Font("Bahnschrift", 46, FontStyle.Bold);
+            using var text = new Font("Segoe UI", 10.5f);
+            using var mono = new Font("Consolas", 10);
+            g.DrawString(Game.From(session.Game).Name + " scan", title, ink, 26, 20);
+            g.DrawString($"{(int)MathF.Round(shown)}%", big, ink, 22, 72);
+            g.DrawString(step, text, accent, 30, 156);
+            using var right = new StringFormat { Alignment = StringAlignment.Far };
+            g.DrawString($"elapsed {clock.Elapsed:mm\\:ss}", mono, muted, 570, 110, right);
+            g.DrawString($"{done.Count} parts finished", mono, muted, 570, 130, right);
+            // One block for every twentieth of the scan.
+            for (var i = 0; i < 20; i++)
+                g.FillRectangle(shown >= (i + 1) * 5 ? accent : line, 30 + i * 27, 190, 23, 8);
+            using var table = Pill(new RectangleF(30, 222, 540, 390), 12);
+            g.FillPath(panel, table);
+            g.DrawPath(border, table);
+            g.DrawString("Module", mono, muted, 46, 236);
+            g.DrawString("Status", mono, muted, 554, 236, right);
+            g.FillRectangle(line, 30, 260, 540, 1);
+            // The running part first, then the latest finished ones.
+            var rows = done.TakeLast(9).Reverse().Select(n => (n, "done")).Prepend((step, shown >= 99.5f ? "done" : "running")).ToArray();
+            for (var i = 0; i < rows.Length; i++)
             {
-                var y = 268 + i * 36;
-                g.DrawString(recent[i], text, muted, 30, y);
-                g.DrawString("Done", text, muted, 528, y);
-                g.FillRectangle(line, 30, y + 28, 540, 1);
+                var y = 270 + i * 33;
+                g.DrawString(rows[i].Item1, text, i == 0 ? ink : muted, 46, y);
+                g.DrawString(rows[i].Item2, mono, i == 0 ? accent : muted, 554, y + 2, right);
+                if (i < rows.Length - 1) g.FillRectangle(line, 46, y + 27, 508, 1);
             }
         };
         var progress = new Progress<(int Percent, string Step)>(p => {
             if (step != "Starting…") done.Add(step);
             (target, step) = (p.Percent, p.Step);
         });
-        var task = Task.Run(() => new Scanner(session.Rules).Run(progress));
+        var task = Task.Run(() => new Scanner(session.Rules, session.Game).Run(progress));
         while (!task.IsCompleted || shown < 99.5f)
         {
             if (task.IsCompleted) target = 100;

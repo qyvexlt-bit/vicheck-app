@@ -8,8 +8,9 @@ using Microsoft.Win32;
 
 namespace VicheckScanner;
 
-partial class Scanner(List<Rule> rules)
+partial class Scanner(List<Rule> rules, string? gameId = null)
 {
+    readonly Game game = Game.From(gameId);
     readonly List<Finding> findings = [];
     readonly Dictionary<string, string?> hashes = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> seen = [];
@@ -18,14 +19,18 @@ partial class Scanner(List<Rule> rules)
     {
         (string Name, Action Scan)[] modules =
         [
-            ("Processes", Processes), ("FiveM modules", Modules), ("FiveM memory", Memory), ("FiveM folders", Folders),
+            ("Processes", Processes), ("FiveM modules", Modules), ("FiveM memory", Memory), ("FiveM folders", Folders), ("FiveM data", () => GameData(FiveMRoots())),
             ("Prefetch", Prefetch), ("BAM", Bam), ("ShimCache", ShimCache), ("Launch log", LaunchLog), ("Deleted and renamed", Journal), ("UserAssist", UserAssist),
             ("Recycle Bin", RecycleBin), ("User folders", UserFolders), ("Discord downloads", DiscordDownloads), ("Defender", Defender), ("Boot security", BootSecurity), ("Drivers", Drivers), ("DNS cache", Dns), ("Trace cleaning", Cleaning),
-            ("Program history", History), ("Disguised files", Disguised), ("Vulnerable drivers", VulnerableDrivers),
+            ("Program history", History), ("Vulnerable drivers", VulnerableDrivers),
             ("FiveM threads", Threads), ("Overlays", Overlays), ("Autostart", Autostart), ("Recent and crashes", Leftovers),
             ("Defender history", DefenderHistory), ("Hardware", Hardware),
             ("File contents", Contents), ("Archives", Archives), ("Download sources", DownloadSources), ("Command history", CommandHistory), ("Injection points", Injection)
         ];
+        // FiveM gets everything, Minecraft included. Other games get their own checks only.
+        modules = game.Id == "fivem"
+            ? [.. modules, ("FiveM scripts", Scripts), ("FiveM loaders", ProxyDlls), ("Minecraft", Minecraft), ("Recoil scripts", RecoilScripts)]
+            : [.. modules.Where(m => !m.Name.StartsWith("FiveM")), (game.Name, game.Id switch { "minecraft" => Minecraft, "roblox" => Roblox, _ => (Action)RecoilScripts })];
         for (var i = 0; i < modules.Length; i++)
         {
             progress.Report((i * 100 / modules.Length, modules[i].Name));
@@ -90,6 +95,16 @@ partial class Scanner(List<Rule> rules)
         ["cheatengine-i386"] = ("warn", "Cheat Engine memory editor"),
         ["kdu"] = ("warn", "loads unsigned kernel drivers"),
         ["ccleaner64"] = ("info", "history cleaner, common on normal PCs"),
+        ["jjsploit"] = ("warn", "Roblox executor"),
+        ["krnl"] = ("warn", "Roblox executor"),
+        ["fluxus"] = ("warn", "Roblox executor"),
+        ["solara"] = ("warn", "Roblox executor"),
+        ["synapse x"] = ("warn", "Roblox executor"),
+        ["tzproject"] = ("warn", "FiveM cheat"),
+        ["tzx"] = ("warn", "FiveM cheat"),
+        ["keyser"] = ("warn", "FiveM cheat"),
+        ["skript.gg"] = ("warn", "FiveM cheat"),
+        ["hxsoftwares"] = ("warn", "FiveM cheat"),
         ["bleachbit"] = ("info", "history cleaner"),
         ["privazer"] = ("info", "history cleaner")
     };
@@ -155,28 +170,6 @@ partial class Scanner(List<Rule> rules)
         }
     }
 
-    // A program hiding behind a picture or text extension. Only the file header is read.
-    void Disguised()
-    {
-        foreach (var file in UserFiles(".png", ".jpg", ".jpeg", ".gif", ".txt", ".pdf", ".mp4", ".ini"))
-        {
-            try
-            {
-                using var reader = new BinaryReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-                var length = reader.BaseStream.Length;
-                if (length < 64 || reader.ReadUInt16() != 0x5A4D) continue;
-                reader.BaseStream.Position = 60;
-                var pe = reader.ReadInt32();
-                if (pe < 0 || pe > length - 4) continue;
-                reader.BaseStream.Position = pe;
-                if (reader.ReadUInt32() != 0x4550) continue;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            Add("Disguised files", "warn", "Program with a false extension: " + Path.GetFileName(file), file, File.GetLastWriteTimeUtc(file), file);
-            Check("Disguised files", file);
-        }
-    }
-
     // Drivers that are often abused to load cheats. Some also ship with legitimate tools.
     void VulnerableDrivers()
     {
@@ -233,9 +226,14 @@ partial class Scanner(List<Rule> rules)
     static bool InUserFolder(string path) =>
         UserDirs().Any(d => path.StartsWith(d + @"\", StringComparison.OrdinalIgnoreCase));
 
+    // True when a staff rule or the known tool list names this file.
+    bool Named(string name) => Tools.ContainsKey(Stem(name)) || rules.Any(r =>
+        (r.Type == "filename" && FileSystemName.MatchesSimpleExpression(r.Value, name)) ||
+        (r.Type == "process" && Stem(r.Value).Equals(Stem(name), StringComparison.OrdinalIgnoreCase)));
+
     void Deleted(string category, string path, DateTimeOffset? time)
     {
-        if (!IsOwn(path) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && InUserFolder(path) && !File.Exists(path))
+        if (!IsOwn(path) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && InUserFolder(path) && !File.Exists(path) && Named(Path.GetFileName(path)))
             Add(category, "info", "Ran, then deleted: " + Path.GetFileName(path), path, time);
     }
 
@@ -260,18 +258,18 @@ partial class Scanner(List<Rule> rules)
         var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var dir in UserDirs().Where(Directory.Exists))
             foreach (var file in Directory.EnumerateFiles(dir, "*", options)
-                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".asi" or ".sys" or ".lua" or ".zip" or ".rar")
+                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".asi" or ".sys" or ".lua" or ".jar" or ".zip" or ".rar")
                 .Take(3000))
                 Check("User folders", file, File.GetLastWriteTimeUtc(file));
     }
 
-    // Programs and archives that Windows marked as downloaded from Discord.
+    // Downloads from Discord, listed only when a rule or the known tool list names them.
     void DiscordDownloads()
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var dir in UserDirs().Where(Directory.Exists))
             foreach (var file in Directory.EnumerateFiles(dir, "*", options)
-                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".asi" or ".zip" or ".rar" or ".7z" && !IsOwn(f))
+                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".asi" or ".zip" or ".rar" or ".7z" && !IsOwn(f) && Named(Path.GetFileName(f)))
                 .Take(3000))
             {
                 string mark;

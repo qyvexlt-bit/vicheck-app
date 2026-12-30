@@ -9,10 +9,7 @@ namespace VicheckScanner;
 // File contents never leave this PC: only what matched, and the file's fingerprint.
 partial class Scanner
 {
-    // Feature names a cheat menu carries. One alone means nothing; several beside a FiveM reference do.
-    static readonly string[] CheatWords = ["aimbot", "triggerbot", "silent aim", "silentaim", "no recoil", "norecoil",
-        "magic bullet", "magicbullet", "wallhack", "skeleton esp", "player esp", "vehicle esp", "godmode", "noclip"];
-    static readonly string[] GameWords = ["fivem", "gtaprocess", "citizenfx", "gta5.exe"];
+    // The words to look for come from the chosen game (Games.cs).
     static readonly string[] Protectors = [".vmp0", ".vmp1", ".themida", ".winlice", ".enigma1"];
 
     // Lowercases ASCII in place, so one search covers every spelling.
@@ -36,7 +33,7 @@ partial class Scanner
         return Protectors.FirstOrDefault(p => head.AsSpan().IndexOf(Encoding.ASCII.GetBytes(p)) >= 0);
     }
 
-    record Inspection(List<string> Cheats, bool Game, List<Rule> Strings, string? Protector);
+    record Inspection(List<string> Cheats, bool Game, List<Rule> Strings, string? Protector, List<string> Minecraft);
 
     Inspection? Inspect(string path)
     {
@@ -51,8 +48,11 @@ partial class Scanner
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
         Lower(data);
-        return new(CheatWords.Where(w => Has(data, w)).ToList(), GameWords.Any(w => Has(data, w)),
-            rules.Where(r => r.Type == "string" && r.Value.Length >= 4 && Has(data, r.Value)).ToList(), Protector(data));
+        // With FiveM picked, programs made to cheat in Minecraft count too.
+        var mc = VicheckScanner.Game.From("minecraft");
+        var other = game.Id == "fivem" && mc.GameWords.Any(w => Has(data, w)) ? mc.CheatWords.Where(w => Has(data, w)).ToList() : [];
+        return new(game.CheatWords.Where(w => Has(data, w)).ToList(), game.GameWords.Any(w => Has(data, w)),
+            rules.Where(r => r.Type == "string" && r.Value.Length >= 4 && Has(data, r.Value)).ToList(), Protector(data), other);
     }
 
     // The files among these whose signature Windows accepts.
@@ -77,7 +77,7 @@ partial class Scanner
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         var app = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FiveM", "FiveM.app");
-        var added = new[] { "plugins", "mods" }.Select(d => Path.Combine(app, d)).Where(Directory.Exists)
+        var added = new[] { "plugins", "mods", "citizen" }.Select(d => Path.Combine(app, d)).Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "*", options))
             .Where(f => ProgramTypes.Contains(Path.GetExtension(f).ToLowerInvariant()));
         // Running programs from anywhere except Windows and Program Files.
@@ -112,14 +112,17 @@ partial class Scanner
             // Staff rules apply to every program, signed or not.
             foreach (var r in found.Strings)
                 Add("File contents", r.Severity, Path.GetFileName(path), $"Contains the string '{r.Value}': {path}", file: path);
-            if ((found.Game && found.Cheats.Count >= 3) || found.Protector is not null) suspects.Add((path, found));
+            if ((found.Game && found.Cheats.Count >= 3) || found.Protector is not null || found.Minecraft.Count >= 3) suspects.Add((path, found));
         }
         var signed = Signed(suspects.Select(s => s.Path).ToList());
         foreach (var (path, found) in suspects.Where(s => !signed.Contains(s.Path)))
         {
             if (found.Game && found.Cheats.Count >= 3)
                 Add("File contents", "warn", "Cheat features inside: " + Path.GetFileName(path),
-                    $"Unsigned, mentions FiveM and {string.Join(", ", found.Cheats.Take(6))}: {path}", File.GetLastWriteTimeUtc(path), path);
+                    $"Unsigned, mentions {game.Name} and {string.Join(", ", found.Cheats.Take(6))}: {path}", File.GetLastWriteTimeUtc(path), path);
+            if (found.Minecraft.Count >= 3)
+                Add("File contents", "warn", "Minecraft cheat features inside: " + Path.GetFileName(path),
+                    $"Unsigned, mentions Minecraft and {string.Join(", ", found.Minecraft.Take(6))}: {path}", File.GetLastWriteTimeUtc(path), path);
             if (found.Protector is not null)
                 Add("File contents", "info", "Protected program: " + Path.GetFileName(path),
                     $"Unsigned and packed against analysis ({found.Protector}): {path}", File.GetLastWriteTimeUtc(path), path);
@@ -189,10 +192,13 @@ partial class Scanner
         var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "Microsoft", "Windows", "PowerShell", "PSReadLine", "ConsoleHost_history.txt");
         if (!File.Exists(file)) return;
-        var lines = File.ReadLines(file).TakeLast(5000).ToArray();
-        foreach (var (what, pattern) in CleanupCommands)
-            if (lines.Count(pattern.IsMatch) is > 0 and var count)
-                Add("Command history", "warn", what, $"Found {count} time(s) in the PowerShell history", File.GetLastWriteTimeUtc(file));
+        // Read one line at a time. No command, count or time is kept or sent.
+        var found = new HashSet<string>();
+        foreach (var line in File.ReadLines(file).TakeLast(5000))
+            foreach (var (what, pattern) in CleanupCommands)
+                if (pattern.IsMatch(line)) found.Add(what);
+        foreach (var what in found)
+            Add("Command history", "warn", what, "A matching command is in the PowerShell history.");
     }
 
     // Older ways of loading a DLL into every program.

@@ -9,8 +9,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>vicheck.ico</ApplicationIcon>
     <BaseUrl Condition="'$(BaseUrl)'==''">https://example.com</BaseUrl>
+    <!-- Shown to players before the scan. Fill in both before you publish. -->
+    <Controller Condition="'$(Controller)'==''">[controller name]</Controller>
+    <Contact Condition="'$(Contact)'==''">[contact e-mail]</Contact>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="BaseUrl" Value="$(BaseUrl)" />
+    <AssemblyMetadata Include="Controller" Value="$(Controller)" />
+    <AssemblyMetadata Include="Contact" Value="$(Contact)" />
   </ItemGroup>
 </Project>
